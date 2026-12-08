@@ -5,6 +5,7 @@ from alembic import context
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from evalforge_api import models  # noqa: F401  (registers tables on Base.metadata)
 from evalforge_api.db import Base
 from evalforge_api.settings import get_settings
 

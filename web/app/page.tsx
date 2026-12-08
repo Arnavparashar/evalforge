@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { connection } from "next/server";
 
@@ -44,6 +45,11 @@ export default function Home() {
           <ApiStatus />
         </Suspense>
       </section>
+      <p className="mt-10 text-sm">
+        <Link href="/traces" className="underline">
+          Browse traces →
+        </Link>
+      </p>
     </main>
   );
 }

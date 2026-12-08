@@ -17,7 +17,7 @@ async def test_health_reports_503_when_a_dependency_is_down(
 
     monkeypatch.setattr(main, "_check_db", down)
     monkeypatch.setattr(main, "_check_redis", up)
-    main.app.state.redis = None  # lifespan is not run by ASGITransport
+    main.app.state.queue = None  # lifespan is not run by ASGITransport
 
     transport = httpx.ASGITransport(app=main.app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:

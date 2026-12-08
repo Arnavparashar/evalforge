@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
+// Every page shows live data fetched at request time, so Cache Components / partial
+// prefetching (on by default in create-next-app) are switched off: plain dynamic rendering.
 const nextConfig: NextConfig = {
   output: "standalone",
-  cacheComponents: true,
-  partialPrefetching: true,
   turbopack: {
     rules: {
       "*.css": {

@@ -4,8 +4,7 @@ version = "0.1.0"
 description = "Evalforge background workers (arq)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "evalforge-api",  # shared settings, logging and database layer
-    "arq>=0.26,<0.27",
+    "evalforge-api",  # shared settings, logging, database layer and arq
 ]
 
 [tool.uv.sources]
