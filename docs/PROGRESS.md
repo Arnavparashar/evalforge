@@ -12,4 +12,4 @@
 - [x] GitHub Actions: ruff lint + `make up` + `make test`
 - [x] `make up` all healthy locally (verified from a clean volume)
 - [x] `make test` passes locally (4 passed), `make lint` clean
-- [ ] CI green on a push (needs a GitHub remote)
+- [x] CI green on a push: https://github.com/Arnavparashar/owl_eval/actions/runs/48089685206
