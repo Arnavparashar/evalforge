@@ -1,0 +1,25 @@
+# Workspace root (virtual: no [project]). Members have their own pyproject; one shared uv.lock
+# pins every backend dependency. Also holds ruff and pytest config.
+
+[tool.uv]
+required-version = "==0.13.13"
+
+[tool.uv.workspace]
+members = ["api", "worker"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["web", "**/node_modules"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["evalforge", "evalforge_api", "evalforge_worker"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["api/tests", "worker/tests"]
