@@ -2,7 +2,7 @@ COMPOSE := docker compose
 BACKEND_RUN := $(COMPOSE) run --rm --no-deps api sh -c
 # Commands below run from /app (repo root inside the image); the image workdir is /app/api.
 
-.PHONY: up down test lint migrate seed logs apikey load-traces
+.PHONY: up down test lint migrate seed logs apikey load-traces sample-app
 
 .env:
 	$(file >$@,$(file <.env.example))
@@ -31,6 +31,11 @@ KEY ?= $(EVALFORGE_API_KEY)
 N ?= 1000
 load-traces: .env  ## Send N traces through the SDK twice-safe: make load-traces KEY=ef_...
 	@$(COMPOSE) run --rm --no-deps -e EVALFORGE_API_KEY=$(KEY) -e EVALFORGE_BASE_URL=http://api:8000 api sh -c "cd .. && python sdk/examples/load_traces.py --n $(N)"
+
+VERSION ?= A
+LIMIT ?=
+sample-app: .env  ## Run sample app version $(VERSION) over the dataset: make sample-app VERSION=B KEY=ef_...
+	@$(COMPOSE) run --rm --no-deps -e EVALFORGE_API_KEY=$(KEY) -e EVALFORGE_BASE_URL=http://api:8000 api sh -c "cd .. && python -m sample_app.run --version $(VERSION) $(if $(LIMIT),--limit $(LIMIT))"
 
 seed:  ## Load demo data (implemented in Phase 7)
 	@echo "seed: nothing to seed yet (demo data arrives in Phase 7)"

@@ -5,7 +5,7 @@
 required-version = "==0.13.13"
 
 [tool.uv.workspace]
-members = ["api", "worker", "sdk"]
+members = ["api", "worker", "sdk", "sample_app"]
 
 [tool.ruff]
 line-length = 100
@@ -16,10 +16,10 @@ extend-exclude = ["web", "**/node_modules"]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["evalforge", "evalforge_api", "evalforge_worker"]
+known-first-party = ["evalforge", "evalforge_api", "evalforge_worker", "sample_app"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
-testpaths = ["sdk/tests", "api/tests", "worker/tests"]
+testpaths = ["sdk/tests", "sample_app/tests", "api/tests", "worker/tests"]

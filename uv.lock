@@ -5,6 +5,7 @@ requires-python = "==3.12.*"
 [manifest]
 members = [
     "evalforge-api",
+    "evalforge-sample-app",
     "evalforge-sdk",
     "evalforge-worker",
 ]
@@ -150,6 +151,21 @@ requires-dist = [
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30,<1" },
 ]
 provides-extras = ["dev"]
+
+[[package]]
+name = "evalforge-sample-app"
+version = "0.1.0"
+source = { editable = "sample_app" }
+dependencies = [
+    { name = "evalforge-sdk" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "evalforge-sdk", editable = "sdk" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+]
 
 [[package]]
 name = "evalforge-sdk"

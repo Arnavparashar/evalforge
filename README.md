@@ -53,5 +53,5 @@ The SDK never raises into or blocks your code. If the API is down it buffers, re
 | `worker/` | arq background workers (same image as the api) |
 | `web/` | Next.js + TypeScript + Tailwind UI |
 | `sdk/` | Python tracing SDK |
-| `sample_app/` | RAG app under test |
+| `sample_app/` | RAG app under test: versions A/B/C over a SQuAD subset ([README](sample_app/README.md)) |
 | `docs/` | Progress checklist and decision log |

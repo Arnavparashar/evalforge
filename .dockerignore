@@ -6,5 +6,4 @@ web
 .git
 .env
 docs
-sample_app
 **/.venv

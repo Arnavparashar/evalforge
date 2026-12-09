@@ -18,12 +18,14 @@ COPY pyproject.toml uv.lock ./
 COPY api/pyproject.toml api/pyproject.toml
 COPY worker/pyproject.toml worker/pyproject.toml
 COPY sdk/pyproject.toml sdk/pyproject.toml
+COPY sample_app/pyproject.toml sample_app/pyproject.toml
 RUN uv sync --frozen --all-packages --all-extras --no-install-workspace
 
 # Then the workspace packages themselves (non-editable: the image doesn't depend on mounts).
 COPY api api
 COPY worker worker
 COPY sdk sdk
+COPY sample_app sample_app
 RUN uv sync --frozen --all-packages --all-extras --no-editable
 
 RUN useradd --create-home --uid 10001 app
