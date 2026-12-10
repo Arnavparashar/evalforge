@@ -2,12 +2,10 @@ import Link from "next/link";
 import { apiGet, type Page, type Project, type TraceSummary } from "@/lib/api";
 import { fmtCost, fmtMs, fmtTime } from "@/lib/format";
 import { StatusBadge } from "@/components/StatusBadge";
+import { first } from "@/lib/params";
 
 const LIMIT = 50;
 
-function first(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
-}
 
 export default async function TracesPage(props: PageProps<"/traces">) {
   const sp = await props.searchParams;

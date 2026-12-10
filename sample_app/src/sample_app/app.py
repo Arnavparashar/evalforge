@@ -40,6 +40,7 @@ class Answer:
     text: str
     retrieved_ids: list[str]
     trace_id: str
+    retry_wait_ms: float = 0.0
 
 
 def load_corpus(data_dir: Path = DATA_DIR) -> dict[str, dict[str, str]]:
@@ -116,7 +117,14 @@ class RagApp:
                     cost_usd=cost_usd(
                         self.version.model, result.prompt_tokens, result.completion_tokens
                     ),
+                    retry_wait_ms=result.retry_wait_ms,
                     metadata={"served_model": result.model},
                 )
             trace.update(output=result.text)
-        return Answer(question_id or "", result.text, [h.doc_id for h in hits], str(trace.id))
+        return Answer(
+            question_id or "",
+            result.text,
+            [h.doc_id for h in hits],
+            str(trace.id),
+            result.retry_wait_ms,
+        )

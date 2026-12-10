@@ -42,7 +42,18 @@ One line each: what, and why.
 ## Phase 2
 
 - **LLM provider: Groq through the generic OpenAI-compatible client (`LLM_BASE_URL`, `LLM_API_KEY`).** You chose it. The same client works with OpenAI or a local Ollama server by changing those two env vars. There is no Groq-specific code.
-- **Models: `openai/gpt-oss-20b` for A and B, `allam-2-7b` for C.** They're the smallest general chat model and the weakest English model this Groq account offers. Both can be overridden with `SAMPLE_APP_MODEL_SMALL` / `SAMPLE_APP_MODEL_WEAK`.
+- **Models: `openai/gpt-oss-20b` for A and B, `allam-2-7b` for C.** Both can be overridden with `SAMPLE_APP_MODEL_SMALL` / `SAMPLE_APP_MODEL_WEAK`.
+  - **Why gpt-oss-20b and not gpt-oss-120b for A/B:**
+    - The brief asks for a small model for A and B, and 20b is the smallest general-purpose English chat model on this Groq account. The others were allam-2-7b, gpt-oss-120b and qwen3.8-27b.
+    - It's cheaper per token and uses less of the free tier's per-model quota (1,000 requests/day and 8k tokens/minute measured for 20b), so A, B and repeated A runs fit in a day.
+    - It's already a strong baseline (A: F1 0.78), so a degradation still shows up clearly against it.
+    - A 120b baseline would cost more for little extra signal. A stronger model might also partly compensate for B's missing instructions, which would blur the A-vs-B contrast the platform has to catch.
+  - **Why allam-2-7b for C:**
+    - It's the only chat model on this account that is both smaller and weaker than gpt-oss-20b. qwen3.8-27b and gpt-oss-120b are larger.
+    - It has a 4k-token context, which still fits the fixed prompt (3 passages capped at 1,500 characters each).
+    - It's noticeably weaker at English extractive QA (C: F1 0.49, 19/60 wrongly "unanswerable").
+    - Caveat 1: its weakness reflects its Arabic-first training and instruction-following, not only its parameter count.
+    - Caveat 2: Groq doesn't publish its price, so "cheaper" is inferred from its size and not verified; its cost is recorded as unknown.
 - **gpt-oss is sent `reasoning_effort: "low"` (a per-model setting, not a version variable).** It's a reasoning model, and low effort keeps hidden reasoning tokens and cost down. A and B share it, so it doesn't confound the A/B comparison.
 - **Reproducibility: temperature 0 and `seed: 0` on every call, BM25 top-3, and identical retrieval for every version.** A reasoning model at temperature 0 isn't guaranteed to be bit-for-bit deterministic, so expect small run-to-run variation. Retrieval is exactly deterministic, with ties broken by corpus order.
 - **BM25 is implemented in about 40 lines, without `rank-bm25`.** It's small and transparent, and it avoids a dependency for something this simple.
@@ -54,3 +65,24 @@ One line each: what, and why.
 - **LLM span latency includes waits for rate-limit retries.** Groq's free tier allows 6–8k tokens per minute, so 429s are expected. The client honours `Retry-After` and otherwise backs off exponentially, up to 6 retries.
 - **The Phase 2 e2e test uses a stub LLM.** CI has no provider key. It still checks the whole path: three versions through the SDK, API, queue and worker into Postgres, with version metadata. The real-provider numbers come from `make sample-app`.
 - **sample_app is a uv workspace member and is included in the backend image.** It runs inside the compose network next to the API, with the same lockfile.
+
+## Phase 3
+
+- **Datasets are versioned copy-on-write: every change writes a complete new immutable version.** Anything scored against (dataset, version) can be reproduced exactly, and reading a version is one indexed query. Copying items is cheap at this scale (the limit is 100k items per version). Items keep a stable `item_key` across versions so later phases can line results up item by item.
+- **Uploads are the raw request body with `?format=csv|json|jsonl`, not multipart.** It needs no extra dependency (`python-multipart`), and the UI's Server Action and scripts send it the same way. Limits: 10 MB per upload, 10k items per write. A bad file is rejected whole (422) and creates no version.
+- **CSV: an `input` column is required; `expected_output` is optional; `metadata` holds a JSON object; other columns go into metadata.** Cells that look like a JSON array or object are parsed, so a list of acceptable answers fits in one cell.
+- **"Add from trace" copies the trace's input as the item input and its output as the expected output, and keeps the trace metadata plus `source_trace_id`.** That's the one-click "this output was good, keep it as a regression case" flow. If the output was wrong, upload a corrected version.
+- **Dataset endpoints are unauthenticated, like the read API (local single-user UI).** API keys stay ingest-only. User auth is still out of scope.
+- **Code scorers take `expected` as a single value or a list of acceptable values, and take the best match.** SQuAD has several gold answers per question. Values are in [0, 1].
+- **SQuAD F1 is a platform scorer (`f1`) alongside the five the brief lists.** It's needed to score B both ways, and it's the standard metric for this dataset.
+- **Judge model: `gemini-3.5-flash-lite` (exact ID), on Gemini's OpenAI-compatible endpoint with `GEMINI_API_KEY`.** It's a stable Flash-family model, and its free-tier quota is the one that fits an eval workload: **15 RPM, 250k TPM, 500 requests/day**. Every free-tier Flash (non-Lite) model, including 3.6/3.8 Flash, is capped at **5 RPM and 20 requests/day**. These numbers come from AI Studio's rate-limit page on 2026-12-09.
+  - I started with `gemini-3.6-flash`, the newest stable Flash that responded promptly (`3.8-flash` timed out after 90 s twice, `3.7-flash` returned 503 and `2.5-flash` is closed to new users). It used up its 20/day after 16 verdicts. A 60-item run, let alone Phase 4's repeated runs, can't fit in 20 a day.
+  - Binary correctness against a reference answer is an easy judgment, so a Lite model is adequate. Phase 6 measures its agreement with human labels. Override with `JUDGE_MODEL`.
+- **The judge must be a different model family from the app, and this is enforced.** `check_judge_family` refuses to judge when the vendor family matches an app model on the traces (Google vs OpenAI gpt-oss and SDAIA ALLaM here). Judges tend to prefer output from their own family.
+- **Client-side rate limit: calls are spaced 60/`JUDGE_RPM` seconds apart (default 12, under flash-lite's 15 RPM), and 429/5xx responses are retried with `Retry-After` or exponential backoff.** A 429 naming a *per-day* quota fails fast (`JudgeQuotaExhausted`) and stops the run instead of retrying, because retrying can't succeed until the reset and only burns time. Verdicts already cached are kept. Items are scored 4 at a time, and the limiter bounds the total rate.
+- **Judge settings: temperature 0, `reasoning_effort: "low"`, max 1024 tokens.** Low effort keeps hidden thinking and latency down. The token cap leaves room for the thinking tokens that count against it.
+- **The judge cache lives in Postgres (`judge_cache`), keyed by SHA-256 over canonical JSON of (full rubric, input, output, expected, judge model).** It's shared by every process and survives restarts. The expected output is in the key because the correctness verdict depends on it. Changing any part of the rubric text makes a new key, so stale verdicts can't leak through.
+- **Rubrics are code (`RUBRICS`), with an integer scale normalised to [0, 1].** Built in: `correctness`, binary 0/1. Binary verdicts are more reliable from a judge than fine-grained scales, and they make Phase 6's agreement and kappa straightforward. The `Rubric` type supports any min..max scale.
+- **The judge returns JSON `{"rationale", "score"}`, and the rationale comes first.** The parser tolerates code fences. An unparseable reply or an out-of-range score counts as a scorer error for that item, not as a 0.
+- **`retry_wait_ms` on LLM spans means the wall time before the attempt that succeeded** (backoff, `Retry-After` waits and failed attempts). The read API derives `model_latency_ms = latency_ms - retry_wait_ms`, so latency comparisons reflect the model, not throttling. It's one nullable column (migration `0003`). The judge client measures the same split, including rate-limiter waits.
+- **Phase 3 scoring joins dataset items to existing traces on a metadata key (`question_id`; the latest trace per item wins), and prints a report instead of storing scores.** Storing per-item scores belongs to Phase 4 experiments, which will link outputs to items directly.

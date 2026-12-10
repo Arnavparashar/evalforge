@@ -44,6 +44,7 @@ class Observation:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     cost_usd: float | None = None
+    retry_wait_ms: int | None = None
     status: str = "ok"
     error: str | None = None
     start_time: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -58,8 +59,13 @@ class Observation:
         prompt_tokens: int | None = None,
         completion_tokens: int | None = None,
         cost_usd: float | None = None,
+        retry_wait_ms: float | None = None,
     ) -> None:
-        """Attach results to the observation. Never raises."""
+        """Attach results to the observation. Never raises.
+
+        ``retry_wait_ms`` is time inside the span spent waiting on rate limits or retry
+        backoff, so the platform can report model latency separately from throttling.
+        """
         try:
             if output is not ...:
                 self.output = to_jsonable(output)
@@ -73,6 +79,8 @@ class Observation:
                 self.completion_tokens = int(completion_tokens)
             if cost_usd is not None:
                 self.cost_usd = float(cost_usd)
+            if retry_wait_ms is not None:
+                self.retry_wait_ms = max(0, round(retry_wait_ms))
         except Exception:
             log.debug("evalforge: update() ignored bad value", exc_info=True)
 
@@ -99,6 +107,7 @@ class Observation:
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "cost_usd": self.cost_usd,
+            "retry_wait_ms": self.retry_wait_ms,
         }
 
 

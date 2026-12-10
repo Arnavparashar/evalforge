@@ -16,3 +16,12 @@ export function fmtJson(value: unknown): string {
   if (value === null || value === undefined) return "–";
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
+
+export function fmtScore(v: number | null | undefined): string {
+  return v === null || v === undefined ? "–" : v.toFixed(3);
+}
+
+export function fmtDelta(v: number | null | undefined, digits = 3): string {
+  if (v === null || v === undefined) return "–";
+  return `${v > 0 ? "+" : ""}${v.toFixed(digits)}`;
+}

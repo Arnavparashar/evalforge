@@ -61,6 +61,7 @@ async def write_batch(
                 "prompt_tokens": s.prompt_tokens,
                 "completion_tokens": s.completion_tokens,
                 "cost_usd": s.cost_usd,
+                "retry_wait_ms": s.retry_wait_ms,
             }
             for s in batch.spans
         ]

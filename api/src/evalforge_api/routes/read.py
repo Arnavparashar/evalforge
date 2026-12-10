@@ -17,6 +17,7 @@ from evalforge_api.schemas import (
     TraceDetail,
     TraceSummary,
     latency_ms,
+    model_latency_ms,
 )
 
 router = APIRouter(prefix="/v1", tags=["read"])
@@ -154,6 +155,8 @@ async def get_trace(trace_id: uuid.UUID, session: Session) -> TraceDetail:
                 start_time=s.start_time,
                 end_time=s.end_time,
                 latency_ms=latency_ms(s.start_time, s.end_time),
+                retry_wait_ms=s.retry_wait_ms,
+                model_latency_ms=model_latency_ms(s.start_time, s.end_time, s.retry_wait_ms),
                 status=s.status,  # type: ignore[arg-type]
                 error=s.error,
             )

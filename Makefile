@@ -2,7 +2,7 @@ COMPOSE := docker compose
 BACKEND_RUN := $(COMPOSE) run --rm --no-deps api sh -c
 # Commands below run from /app (repo root inside the image); the image workdir is /app/api.
 
-.PHONY: up down test lint migrate seed logs apikey load-traces sample-app
+.PHONY: up down test lint migrate seed logs apikey load-traces sample-app dataset score
 
 .env:
 	$(file >$@,$(file <.env.example))
@@ -36,6 +36,13 @@ VERSION ?= A
 LIMIT ?=
 sample-app: .env  ## Run sample app version $(VERSION) over the dataset: make sample-app VERSION=B KEY=ef_...
 	@$(COMPOSE) run --rm --no-deps -e EVALFORGE_API_KEY=$(KEY) -e EVALFORGE_BASE_URL=http://api:8000 api sh -c "cd .. && python -m sample_app.run --version $(VERSION) $(if $(LIMIT),--limit $(LIMIT))"
+
+dataset: .env  ## Import the 60-question SQuAD subset as dataset squad-subset in project sample-app
+	$(COMPOSE) run --rm --no-deps api sh -c "cd .. && python -m evalforge_api.cli import-dataset --project sample-app --name squad-subset --file sample_app/data/squad_subset/dataset.jsonl --format jsonl --mode replace"
+
+SCORERS ?= f1,exact_match,judge:correctness
+score: .env  ## Score version $(VERSION)'s traces: make score VERSION=B SCORERS=f1,judge:correctness LIMIT=
+	$(COMPOSE) run --rm --no-deps api sh -c "cd .. && python -m evalforge_api.cli score --project sample-app --dataset squad-subset --app-version $(VERSION) --scorers $(SCORERS) $(if $(LIMIT),--limit $(LIMIT)) $(if $(OUT),--out $(OUT))"
 
 seed:  ## Load demo data (implemented in Phase 7)
 	@echo "seed: nothing to seed yet (demo data arrives in Phase 7)"

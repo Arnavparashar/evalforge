@@ -40,3 +40,28 @@ Results (60 questions, 2026-12-09):
 | A | gpt-oss-20b | 0.617 | 0.779 | 0.95 | 5.1 |
 | B | gpt-oss-20b (grounding removed) | 0.083 | 0.333 | 0.95 | 25.4 |
 | C | allam-2-7b | 0.400 | 0.487 | 0.95 | 4.2 |
+
+## Phase 3: Datasets and scorers (done)
+
+- [x] Schema + migration `0003`: datasets, dataset_versions (immutable), dataset_items, judge_cache, `spans.retry_wait_ms`
+- [x] Dataset API: create, list (paginated), versions, items per version (paginated), add items, CSV/JSON/JSONL upload, add from trace
+- [x] Web: dataset list + create, dataset detail (versions, items, upload), "Add to dataset" on the trace page
+- [x] CLI: `import-dataset`, `score`; `make dataset` imports the SQuAD subset (60 items)
+- [x] Code scorers: exact match, contains, regex, JSON-schema valid, numeric tolerance, SQuAD F1
+- [x] LLM judge: configurable rubric (scale, instructions), score + rationale, cache keyed by SHA-256 of (rubric, input, output, expected, judge model)
+- [x] Judge on Gemini (`gemini-3.5-flash-lite`, free tier 15 RPM / 500 RPD) via the OpenAI-compatible endpoint; client-side RPM limiter; judge/app model-family guard
+- [x] `retry_wait_ms` recorded per LLM span (SDK, sample app client, API), `model_latency_ms` in the read API and UI
+- [x] Tests: scorer unit tests, judge tests (mock endpoint, cache, rate limiter, family guard), dataset API, scoring e2e
+- [x] Judge scored 10 version-A outputs; rerun served all 10 from cache (0 calls)
+- [x] B scored with F1 and judged correctness (60 items); A scored the same way for reference
+- [x] Live check of `retry_wait_ms`: 15 allam-2-7b calls, mean span latency 4,050 ms = 3,889 ms rate-limit wait + 161 ms model
+
+Results (60 questions, judge `gemini-3.5-flash-lite`, 2026-12-09):
+
+| Version | EM | F1 | Judged correctness | F1 < 0.5 but judged correct |
+|---|---|---|---|---|
+| A | 0.617 | 0.779 | 0.917 (55/60) | 7 |
+| B | 0.083 | 0.333 | 0.950 (57/60) | 45 |
+
+Paired by question: F1 B−A = −0.446; correctness B−A = +0.033 (A✓B✓ 55, A✓B✗ 0, A✗B✓ 2, both ✗ 3).
+Judge cache: A×10 first run 10 calls; identical rerun 0 calls, 10 hits (4 s). The A×60 run reused those 10 plus 1 more cached verdict (49 calls, 11 hits).

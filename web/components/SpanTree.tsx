@@ -55,6 +55,12 @@ function Row({ node, depth, t0, total }: { node: Node; depth: number; t0: number
             <p className="text-zinc-600">
               {s.model && <>model <b>{s.model}</b> · </>}
               tokens {s.prompt_tokens ?? 0} in / {s.completion_tokens ?? 0} out · cost {fmtCost(s.cost_usd)}
+              {s.retry_wait_ms ? (
+                <>
+                  {" "}
+                  · model {fmtMs(s.model_latency_ms)} + rate-limit/retry wait {fmtMs(s.retry_wait_ms)}
+                </>
+              ) : null}
             </p>
           )}
           {s.error && <pre className="whitespace-pre-wrap text-red-700">{s.error}</pre>}

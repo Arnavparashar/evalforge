@@ -58,6 +58,7 @@ def main(argv: list[str] | None = None) -> int:
                     "f1": f1(ans.text, q.answers),
                     "retrieval_hit": q.context_id in ans.retrieved_ids,
                     "latency_s": time.perf_counter() - t0,
+                    "retry_wait_s": ans.retry_wait_ms / 1000,
                     "trace_id": ans.trace_id,
                 }
             )
@@ -76,6 +77,9 @@ def main(argv: list[str] | None = None) -> int:
         "f1": sum(r["f1"] for r in rows) / n,
         "retrieval_hit_rate": sum(r["retrieval_hit"] for r in rows) / n,
         "mean_latency_s": sum(r["latency_s"] for r in rows) / n,
+        # Latency without rate-limit/retry waits: compare versions on this one.
+        "mean_model_latency_s": sum(r["latency_s"] - r["retry_wait_s"] for r in rows) / n,
+        "total_retry_wait_s": sum(r["retry_wait_s"] for r in rows),
         "mean_answer_words": sum(len(r["prediction"].split()) for r in rows) / n,
         "wall_time_s": time.perf_counter() - start,
         "traces_delivered": delivered,

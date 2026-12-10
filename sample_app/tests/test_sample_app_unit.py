@@ -1,6 +1,7 @@
 """Unit tests for the sample app: no network, no real LLM."""
 
 import json
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -139,6 +140,7 @@ def test_every_trace_carries_version_model_and_prompt_hash(
     llm_spans = [s for s in spans if s["kind"] == "llm"]
     assert {s["model"] for s in llm_spans} == {VERSIONS["A"].model, VERSIONS["C"].model}
     assert all((s["prompt_tokens"], s["completion_tokens"]) == (100, 5) for s in llm_spans)
+    assert all(s["retry_wait_ms"] == 0 for s in llm_spans)
     # Every call used temperature 0 and the version's own system prompt.
     assert all(c["temperature"] == 0 for c in llm.calls)
     assert [c["messages"][0]["content"] for c in llm.calls] == [
@@ -180,7 +182,8 @@ def test_client_sends_openai_compatible_request() -> None:
     result = _client(handler).chat(
         "m", [{"role": "user", "content": "q"}], temperature=0, max_tokens=8, extra={"seed": 0}
     )
-    assert result == ChatResult("1889", "m", 7, 2)
+    assert result == ChatResult("1889", "m", 7, 2, retry_wait_ms=result.retry_wait_ms)
+    assert result.retry_wait_ms < 50  # first attempt succeeded: no waiting
     req = seen[0]
     assert req.url == "http://llm.test/v1/chat/completions"
     assert req.headers["authorization"] == "Bearer sk-test"
@@ -192,6 +195,22 @@ def test_client_retries_rate_limits_then_succeeds() -> None:
     responses = [httpx.Response(429, headers={"retry-after": "0"}), httpx.Response(503), _ok()]
     result = _client(lambda _: responses.pop(0)).chat("m", [], temperature=0, max_tokens=8)
     assert result.text == "1889" and responses == []
+
+
+def test_client_reports_retry_wait_separately_from_model_time() -> None:
+    def handler(_: httpx.Request) -> httpx.Response:
+        if not calls:
+            calls.append(1)
+            return httpx.Response(429, headers={"retry-after": "0.3"})
+        time.sleep(0.05)  # the "model" call itself
+        return _ok()
+
+    calls: list[int] = []
+    t0 = time.monotonic()
+    result = _client(handler).chat("m", [], temperature=0, max_tokens=8)
+    total_ms = (time.monotonic() - t0) * 1000
+    assert 300 <= result.retry_wait_ms < 450  # the Retry-After wait, not the model's 50 ms
+    assert total_ms - result.retry_wait_ms >= 50
 
 
 def test_client_does_not_retry_client_errors() -> None:

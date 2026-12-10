@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 // prefetching (on by default in create-next-app) are switched off: plain dynamic rendering.
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Dataset uploads go through a Server Action; the API accepts up to 10 MB.
+  experimental: { serverActions: { bodySizeLimit: "10mb" } },
   turbopack: {
     rules: {
       "*.css": {

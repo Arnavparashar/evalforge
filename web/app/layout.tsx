@@ -19,6 +19,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <Link href="/traces" className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-400">
               Traces
             </Link>
+            <Link href="/datasets" className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-400">
+              Datasets
+            </Link>
           </nav>
         </header>
         {children}

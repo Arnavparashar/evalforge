@@ -62,6 +62,7 @@ class SpanIn(_Observation):
     prompt_tokens: Annotated[int, Field(ge=0)] | None = None
     completion_tokens: Annotated[int, Field(ge=0)] | None = None
     cost_usd: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None = None
+    retry_wait_ms: Annotated[int, Field(ge=0)] | None = None
 
 
 class IngestBatch(BaseModel):
@@ -133,6 +134,9 @@ class SpanOut(BaseModel):
     start_time: datetime
     end_time: datetime | None
     latency_ms: float | None
+    retry_wait_ms: int | None
+    # latency_ms minus retry/rate-limit waits: what to compare across versions.
+    model_latency_ms: float | None
     status: Status
     error: str | None
 
@@ -146,3 +150,8 @@ class TraceDetail(TraceSummary):
 
 def latency_ms(start: datetime, end: datetime | None) -> float | None:
     return None if end is None else (end - start).total_seconds() * 1000
+
+
+def model_latency_ms(start: datetime, end: datetime | None, retry_wait: int | None) -> float | None:
+    total = latency_ms(start, end)
+    return None if total is None else max(0.0, total - (retry_wait or 0))

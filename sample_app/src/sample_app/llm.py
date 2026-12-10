@@ -23,6 +23,9 @@ class ChatResult:
     model: str
     prompt_tokens: int | None
     completion_tokens: int | None
+    # Wall time before the attempt that succeeded: retry backoff, Retry-After waits and failed
+    # attempts. Reported separately so latency comparisons reflect the model, not throttling.
+    retry_wait_ms: float = 0.0
 
 
 class LLMError(RuntimeError):
@@ -83,7 +86,9 @@ class OpenAICompatibleClient:
             "max_tokens": max_tokens,
             **(extra or {}),
         }
+        started = time.monotonic()
         for attempt in range(self._max_retries + 1):
+            attempt_started = time.monotonic()
             try:
                 resp = self._http.post("/chat/completions", json=body)
             except httpx.TransportError as exc:
@@ -105,6 +110,7 @@ class OpenAICompatibleClient:
                 model=data.get("model", model),
                 prompt_tokens=usage.get("prompt_tokens"),
                 completion_tokens=usage.get("completion_tokens"),
+                retry_wait_ms=(attempt_started - started) * 1000,
             )
         raise AssertionError("unreachable")
 

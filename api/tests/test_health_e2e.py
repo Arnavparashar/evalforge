@@ -17,4 +17,4 @@ async def test_running_api_is_healthy() -> None:
 async def test_database_is_at_migration_head() -> None:
     async with get_engine().connect() as conn:
         version = (await conn.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-    assert version == "0002"
+    assert version == "0003"

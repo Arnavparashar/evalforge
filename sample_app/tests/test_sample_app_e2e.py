@@ -9,6 +9,7 @@ import os
 import uuid
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy import delete, select
 
@@ -27,7 +28,9 @@ N_QUESTIONS = 4
 
 class StubLLM:
     def chat(self, model: str, messages: list[dict[str, str]], **_: Any) -> ChatResult:
-        return ChatResult(f"answer from {model}", model, prompt_tokens=50, completion_tokens=3)
+        return ChatResult(
+            f"answer from {model}", model, prompt_tokens=50, completion_tokens=3, retry_wait_ms=120
+        )
 
 
 @pytest.fixture
@@ -83,3 +86,17 @@ async def test_all_three_versions_send_traces_with_version_metadata(project: Any
             assert t.metadata_["model"] == v.model
             assert t.metadata_["prompt_template_hash"] == v.prompt_template_hash
             assert t.output == f"answer from {v.model}"
+
+    # retry_wait_ms survives SDK -> API -> worker -> Postgres -> read API.
+    async with get_sessionmaker()() as session:
+        waits = set(
+            await session.scalars(
+                select(Span.retry_wait_ms).where(Span.project_id == project_id, Span.kind == "llm")
+            )
+        )
+    assert waits == {120}
+    async with httpx.AsyncClient(base_url=API_URL) as client:
+        detail = (await client.get(f"/v1/traces/{traces[0].id}")).json()
+    gen = next(s for s in detail["spans"] if s["kind"] == "llm")
+    assert gen["retry_wait_ms"] == 120
+    assert gen["model_latency_ms"] == max(0.0, gen["latency_ms"] - 120)
