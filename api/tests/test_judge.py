@@ -15,6 +15,8 @@ from evalforge_api.db import get_sessionmaker
 from evalforge_api.models import JudgeCacheEntry
 from evalforge_api.scoring.judge import (
     CORRECTNESS,
+    CachedVerdict,
+    CacheOnlyBackend,
     DbJudgeCache,
     JudgeClient,
     JudgeConfigError,
@@ -207,3 +209,16 @@ async def test_db_cache_persists_across_judge_instances() -> None:
             await session.execute(
                 delete(JudgeCacheEntry).where(JudgeCacheEntry.rubric_name == rubric.name)
             )
+
+
+async def test_cache_only_judge_serves_recorded_verdicts_and_refuses_the_rest() -> None:
+    """CI has no judge key: recorded verdicts are served, anything else is an error."""
+    cache = MemoryJudgeCache()
+    judge = LLMJudge(CacheOnlyBackend("gemini-x"), cache)
+    args: dict[str, Any] = {"input": {"q": "capital?"}, "output": "Paris", "expected": ["Paris"]}
+    key = cache_key(CORRECTNESS, args["input"], "Paris", ["Paris"], "gemini-x")
+    await cache.put(key, CORRECTNESS, "gemini-x", CachedVerdict(1, "Matches."))
+    r = await judge.score(CORRECTNESS, **args)
+    assert (r.score, r.cached) == (1.0, True)
+    with pytest.raises(JudgeError, match="no recorded gemini-x verdict"):
+        await judge.score(CORRECTNESS, **(args | {"output": "Lyon"}))

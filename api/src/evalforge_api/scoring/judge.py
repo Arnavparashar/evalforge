@@ -341,6 +341,22 @@ class ChatBackend(Protocol):
     async def complete(self, messages: list[dict[str, str]]) -> Completion: ...
 
 
+class CacheOnlyBackend:
+    """A judge backend with no model behind it: verdicts come only from the cache.
+
+    Used where there is no judge API key (CI): recorded verdicts are loaded into the cache
+    and anything not recorded is an error, never a silent pass."""
+
+    def __init__(self, model: str) -> None:
+        self.model = model
+
+    async def complete(self, messages: list[dict[str, str]]) -> Completion:
+        raise JudgeError(
+            f"no recorded {self.model} verdict for this output and no judge API key to ask; "
+            "re-record verdicts with `make gate-record`"
+        )
+
+
 # ---- judge ---------------------------------------------------------------------------------
 
 

@@ -32,6 +32,10 @@ class TargetError(ValueError):
     pass
 
 
+# Committed next to the sample app's dataset; written by `make gate-record`.
+RECORDINGS_FILE = "recordings.jsonl"
+
+
 class EchoTarget:
     """Deterministic stand-in used by tests: answers from `config["answers"]` (keyed by the
     input's `question`) or echoes the input. Optional `delay_s` simulates model latency and
@@ -56,11 +60,16 @@ class EchoTarget:
 
 class SampleAppTarget:
     """The Phase 2 RAG app; config `{"version": "A"|"B"|"C"}`. LLM calls go through the
-    worker's per-provider limiters."""
+    worker's per-provider limiters.
+
+    `{"replay": true}` answers from the committed recordings instead (no network, no key):
+    the CI eval gate. The recording file is fixed by the deployment, never by the caller.
+    """
 
     def __init__(self, config: dict[str, Any], limits: ProviderLimits) -> None:
-        from sample_app.app import RagApp
-        from sample_app.llm import OpenAICompatibleClient
+        from sample_app.app import DATA_DIR, RagApp
+        from sample_app.llm import OpenAICompatibleClient, Provider
+        from sample_app.recording import ReplayProvider
         from sample_app.versions import VERSIONS
 
         name = str(config.get("version", ""))
@@ -68,8 +77,13 @@ class SampleAppTarget:
             raise TargetError(f"sample_app: unknown version {name!r}; known: {sorted(VERSIONS)}")
         version = VERSIONS[name]
         self.models = {version.model}
-        base_url = os.environ.get("LLM_BASE_URL", "")
-        self.client = OpenAICompatibleClient(rate_limiter=limits.for_model(base_url, version.model))
+        self.client: Provider
+        if config.get("replay"):
+            self.client = ReplayProvider(DATA_DIR / RECORDINGS_FILE)
+        else:
+            base_url = os.environ.get("LLM_BASE_URL", "")
+            limiter = limits.for_model(base_url, version.model)
+            self.client = OpenAICompatibleClient(rate_limiter=limiter)
         self.app = RagApp(version, self.client)
 
     def run(self, input: Any) -> TargetResult:

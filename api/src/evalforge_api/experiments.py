@@ -289,7 +289,9 @@ def compare(
                 delta=delta,
                 regressed_items=sum(1 for x, y in pairs if y < x - item_threshold),
                 improved_items=sum(1 for x, y in pairs if y > x + item_threshold),
-                flagged=delta is not None and delta < -threshold,
+                # Tolerance: 57/60 - 1 is -0.050000000000000044, which is not a drop *larger*
+                # than 0.05.
+                flagged=delta is not None and delta < -threshold - 1e-9,
             )
         )
     return Comparison(

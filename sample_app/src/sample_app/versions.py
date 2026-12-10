@@ -60,6 +60,10 @@ class AppVersion:
         return {"seed": SEED, **MODEL_EXTRA.get(self.model, {}), **self.extra}
 
 
+# The version this commit ships. CI's eval gate (`make gate`) scores it against the baseline
+# version and blocks the merge if quality drops.
+RELEASE_VERSION = "A"
+
 VERSIONS: dict[str, AppVersion] = {
     "A": AppVersion("A", SMALL_MODEL, GROUNDED_SYSTEM, description="good baseline prompt"),
     "B": AppVersion("B", SMALL_MODEL, UNGROUNDED_SYSTEM, description="grounding removed"),
@@ -68,8 +72,8 @@ VERSIONS: dict[str, AppVersion] = {
 
 
 def get_version(name: str | None = None) -> AppVersion:
-    """Select by argument, else the SAMPLE_APP_VERSION env var, else A."""
-    key = (name or os.environ.get("SAMPLE_APP_VERSION") or "A").strip().upper()
+    """Select by argument, else the SAMPLE_APP_VERSION env var, else the release version."""
+    key = (name or os.environ.get("SAMPLE_APP_VERSION") or RELEASE_VERSION).strip().upper()
     if key not in VERSIONS:
         raise ValueError(f"unknown version {key!r}; choose one of {sorted(VERSIONS)}")
     return VERSIONS[key]

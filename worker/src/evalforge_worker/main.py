@@ -13,7 +13,7 @@ from evalforge_api.experiments import EXPERIMENT_JOB
 from evalforge_api.ingestion import INGEST_JOB, write_batch
 from evalforge_api.log_config import configure_logging
 from evalforge_api.schemas import IngestBatch
-from evalforge_api.scoring.judge import DbJudgeCache, JudgeClient, LLMJudge
+from evalforge_api.scoring.judge import CacheOnlyBackend, DbJudgeCache, JudgeClient, LLMJudge
 from evalforge_api.settings import get_settings
 from evalforge_worker.experiments import resume_stalled, run_experiment
 from evalforge_worker.limits import ProviderLimits
@@ -65,18 +65,20 @@ async def startup(ctx: dict[str, Any]) -> None:
     configure_logging(settings.log_level)
     # Shared by every job in this process, so rate limits hold across concurrent experiments.
     ctx["limits"] = ProviderLimits(settings.provider_rpm)
-    ctx["judge"] = None
+    # Without a key the judge still answers from the cache (recorded verdicts in CI).
+    backend: JudgeClient | CacheOnlyBackend = CacheOnlyBackend(settings.judge_model)
     if settings.gemini_api_key is not None:
-        client = JudgeClient(
+        backend = JudgeClient(
             settings.judge_base_url,
             settings.gemini_api_key.get_secret_value(),
             settings.judge_model,
             rpm=settings.judge_rpm,
         )
-        ctx["judge_client"] = client
-        ctx["judge"] = LLMJudge(client, DbJudgeCache(get_sessionmaker()))
+        ctx["judge_client"] = backend
+    ctx["judge"] = LLMJudge(backend, DbJudgeCache(get_sessionmaker()))
     log.info(
-        "worker started", extra={"judge_model": settings.judge_model if ctx["judge"] else None}
+        "worker started",
+        extra={"judge_model": settings.judge_model, "judge_live": "judge_client" in ctx},
     )
 
 

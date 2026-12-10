@@ -16,7 +16,7 @@ from sample_app.bm25 import BM25, tokenize
 from sample_app.llm import ChatResult, LLMError, OpenAICompatibleClient
 from sample_app.pricing import cost_usd
 from sample_app.squad_metrics import exact_match, f1
-from sample_app.versions import TEMPERATURE, VERSIONS, get_version
+from sample_app.versions import RELEASE_VERSION, TEMPERATURE, VERSIONS, get_version
 
 
 class FakeLLM:
@@ -62,7 +62,7 @@ def test_version_selected_by_config(monkeypatch: pytest.MonkeyPatch) -> None:
     assert get_version().name == "C"
     assert get_version("b").name == "B"
     monkeypatch.delenv("SAMPLE_APP_VERSION")
-    assert get_version().name == "A"
+    assert get_version().name == RELEASE_VERSION  # what the commit ships
     with pytest.raises(ValueError, match="unknown version"):
         get_version("Z")
 

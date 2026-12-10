@@ -119,3 +119,16 @@ One line each: what, and why.
 - **Phase 5 gate threshold: 0.05 on the paired mean of a scorer, above the measured run-to-run noise.**
   - Version A was run 4 times (3 with the judge). Largest paired difference between any two A runs: exact match 0.033 (2 of 60 items), F1 0.013, judged correctness 0.000. No A-vs-A comparison was flagged at 0.05.
   - 0.05 is 3 items of 60. The margin is wide for F1 and the judge and thin for exact match (1.5×), so the gate should block on F1 and the judge and report exact match without blocking on it.
+
+## Phase 5
+
+- **The gate is a command of the platform (`evalforge_api.cli gate`), not a separate script.** It runs a baseline and a candidate as ordinary experiments in the worker and decides from the same `compare` the UI uses, so CI and the UI can't disagree. It prints a Markdown report (CI appends it to the job summary).
+- **Exit codes: 0 pass, 1 a blocking scorer regressed, 2 the gate couldn't decide.** Incomplete evidence is never a pass: a failed experiment, or any item missing a blocking score (an unrecorded response, a missing verdict), gives 2.
+- **Gate rule (from the Phase 4 noise measurement): threshold 0.05 on the paired mean; F1 and judged correctness block; exact match is reported but never blocks.** "Drops by more than 0.05" is compared with a 1e-9 tolerance, because 57/60 − 1 is −0.050000000000000044 in floating point.
+- **CI has no LLM keys, so the gate replays committed recordings.**
+  - App outputs: `recordings.jsonl`, keyed by SHA-256 of the exact request (model, full messages including the retrieved context, temperature, max tokens, extra parameters). Any change to the prompt, retriever, corpus or model misses the recording and fails with a "re-record" message, rather than replaying a stale answer.
+  - Judge verdicts: `judge_verdicts.jsonl` is imported into the judge cache. Without a key, the worker's judge is cache-only (`CacheOnlyBackend`); an output without a recorded verdict is a scorer error, so the gate errors rather than passes.
+  - `make gate-record` (local, with keys) re-records outputs for A, B and C and their verdicts. A fixture test checks, offline, that the recordings and verdicts cover every item for every version.
+- **What replay can't catch:** drift in the live model or provider, and live latency and cost. Those need periodic re-recording or a scheduled live run with keys, which CI deliberately doesn't have.
+- **`RELEASE_VERSION` in `sample_app/versions.py` is what a commit ships; the baseline is pinned to A (`GATE_BASELINE`).** Switching the release to B is a one-line change, and CI's `eval-gate` job blocks it.
+- **The gate is its own CI job (`eval-gate`), in parallel with the tests,** so a quality regression shows up as its own red check, separate from a code failure.

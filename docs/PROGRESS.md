@@ -103,3 +103,22 @@ Latency (clean runs, model time only, rate-limit waits excluded):
 | A (gpt-oss-20b) | 498 ms | 537 ms | 632 ms |
 | B (gpt-oss-20b, grounding removed) | 529 ms | 533 ms | 707 ms |
 | C (allam-2-7b) | 183 ms | 170 ms | 258 ms |
+
+## Phase 5: CI release gate (done)
+
+- [x] `gate` CLI command: runs baseline and candidate as experiments, compares, prints a Markdown report; exit 0 pass / 1 regression / 2 can't decide
+- [x] Gate rule from the Phase 4 noise measurement: threshold 0.05; F1 and judged correctness block; exact match reported only
+- [x] Record/replay for the sample app (`recordings.jsonl`, keyed by the exact request); `replay` target config in the worker
+- [x] Recorded judge verdicts (`judge_verdicts.jsonl`) and a cache-only judge for keyless CI; `export-verdicts` / `import-verdicts`
+- [x] `RELEASE_VERSION` in the sample app; `make gate`, `make gate-record`; CI job `eval-gate` (report in the job summary)
+- [x] Tests: gate decision/report unit tests, record/replay unit tests, gate CLI end to end (pass, fail, error), offline coverage of recordings and verdicts for every version; 126 passed
+
+Recordings (60 questions per version): A live from gpt-oss-20b on 2026-12-10; B and C from that morning's `B-lat` / `C-lat` runs (same code and prompts; Groq's daily token cap stopped a live re-record of B). 159 judge verdicts from `gemini-3.5-flash-lite`.
+
+Local gate results against baseline A (replayed outputs, live judge):
+
+| Candidate | F1 Δ | Judge Δ | EM Δ (report only) | Gate |
+|---|---|---|---|---|
+| A | +0.000 | +0.000 | +0.000 | pass (exit 0) |
+| B | −0.435 | +0.033 | −0.483 | fail on F1 (exit 1) |
+| C | −0.282 | −0.367 | −0.183 | fail on F1 and judge (exit 1) |

@@ -4,6 +4,7 @@
     python -m sample_app.run --version C --limit 5
 
 Needs LLM_BASE_URL / LLM_API_KEY for the model and EVALFORGE_API_KEY for tracing.
+`--record FILE` appends every LLM response to FILE for offline replay (the CI eval gate).
 Prints a summary (SQuAD EM/F1, retrieval hit rate, tokens, cost) and optionally writes the
 per-question results as JSON.
 """
@@ -17,7 +18,8 @@ from pathlib import Path
 
 import evalforge
 from sample_app.app import RagApp, load_questions
-from sample_app.llm import OpenAICompatibleClient
+from sample_app.llm import OpenAICompatibleClient, Provider
+from sample_app.recording import RecordingProvider
 from sample_app.squad_metrics import exact_match, f1
 from sample_app.versions import get_version
 
@@ -26,15 +28,20 @@ DEFAULT_MAX_ITEMS = 100  # dev-mode cap; the committed subset has 60
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="sample_app.run")
-    parser.add_argument("--version", help="A, B or C (default: SAMPLE_APP_VERSION or A)")
+    parser.add_argument(
+        "--version", help="A, B or C (default: SAMPLE_APP_VERSION, else the release version)"
+    )
     parser.add_argument("--limit", type=int, help="max questions (default: SAMPLE_APP_MAX_ITEMS)")
     parser.add_argument("--out", type=Path, help="write per-question results as JSON")
+    parser.add_argument("--record", type=Path, help="append LLM responses to this JSONL file")
     args = parser.parse_args(argv)
 
     version = get_version(args.version)
     limit = args.limit or int(os.environ.get("SAMPLE_APP_MAX_ITEMS", DEFAULT_MAX_ITEMS))
     questions = load_questions()[:limit]
-    provider = OpenAICompatibleClient()
+    provider: Provider = OpenAICompatibleClient()
+    if args.record:
+        provider = RecordingProvider(provider, args.record, f"live {time.strftime('%Y-%m-%d')}")
     app = RagApp(version, provider)
 
     print(
