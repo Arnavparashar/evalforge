@@ -62,7 +62,7 @@ class AppVersion:
 
 # The version this commit ships. CI's eval gate (`make gate`) scores it against the baseline
 # version and blocks the merge if quality drops.
-RELEASE_VERSION = "A"
+RELEASE_VERSION = "B"
 
 VERSIONS: dict[str, AppVersion] = {
     "A": AppVersion("A", SMALL_MODEL, GROUNDED_SYSTEM, description="good baseline prompt"),
