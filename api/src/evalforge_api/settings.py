@@ -22,6 +22,15 @@ class Settings(BaseSettings):
     judge_rpm: float = Field(default=12.0, gt=0, description="client-side request limit")
     gemini_api_key: SecretStr | None = None
 
+    # Experiments: request-rate budget per LLM provider, `host/model` or `host` -> requests/min.
+    # Groq's free tier limits tokens/minute per model (8k for gpt-oss-20b, 6k for allam-2-7b);
+    # at ~750 tokens per RAG call that's about 10 and 8 requests/minute.
+    provider_rpm: dict[str, float] = {
+        "api.groq.com/openai/gpt-oss-20b": 9.0,
+        "api.groq.com/allam-2-7b": 7.0,
+        "api.groq.com": 20.0,
+    }
+
     @field_validator("gemini_api_key", mode="before")
     @classmethod
     def _strip(cls, v: object) -> object:

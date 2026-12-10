@@ -2,7 +2,7 @@ COMPOSE := docker compose
 BACKEND_RUN := $(COMPOSE) run --rm --no-deps api sh -c
 # Commands below run from /app (repo root inside the image); the image workdir is /app/api.
 
-.PHONY: up down test lint migrate seed logs apikey load-traces sample-app dataset score
+.PHONY: up down test lint migrate seed logs apikey load-traces sample-app dataset score experiment
 
 .env:
 	$(file >$@,$(file <.env.example))
@@ -43,6 +43,11 @@ dataset: .env  ## Import the 60-question SQuAD subset as dataset squad-subset in
 SCORERS ?= f1,exact_match,judge:correctness
 score: .env  ## Score version $(VERSION)'s traces: make score VERSION=B SCORERS=f1,judge:correctness LIMIT=
 	$(COMPOSE) run --rm --no-deps api sh -c "cd .. && python -m evalforge_api.cli score --project sample-app --dataset squad-subset --app-version $(VERSION) --scorers $(SCORERS) $(if $(LIMIT),--limit $(LIMIT)) $(if $(OUT),--out $(OUT))"
+
+NAME ?= $(VERSION)
+EXP_SCORERS ?= f1,exact_match,judge:correctness
+experiment: .env  ## Run squad-subset through sample app $(VERSION) in the worker: make experiment VERSION=B NAME=B-1
+	$(COMPOSE) run --rm --no-deps api sh -c "cd .. && python -m evalforge_api.cli experiment --project sample-app --dataset squad-subset --name $(NAME) --config '{\"version\": \"$(VERSION)\"}' --scorers $(EXP_SCORERS) --wait"
 
 seed:  ## Load demo data (implemented in Phase 7)
 	@echo "seed: nothing to seed yet (demo data arrives in Phase 7)"

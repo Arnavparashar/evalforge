@@ -86,3 +86,36 @@ One line each: what, and why.
 - **The judge returns JSON `{"rationale", "score"}`, and the rationale comes first.** The parser tolerates code fences. An unparseable reply or an out-of-range score counts as a scorer error for that item, not as a 0.
 - **`retry_wait_ms` on LLM spans means the wall time before the attempt that succeeded** (backoff, `Retry-After` waits and failed attempts). The read API derives `model_latency_ms = latency_ms - retry_wait_ms`, so latency comparisons reflect the model, not throttling. It's one nullable column (migration `0003`). The judge client measures the same split, including rate-limiter waits.
 - **Phase 3 scoring joins dataset items to existing traces on a metadata key (`question_id`; the latest trace per item wins), and prints a report instead of storing scores.** Storing per-item scores belongs to Phase 4 experiments, which will link outputs to items directly.
+
+## Phase 4
+
+- **Experiments run in the arq worker, one job per experiment; items run concurrently inside the job (per-experiment `concurrency`, default 4, in threads because app code is synchronous).** One job per item would flood the queue and make per-experiment concurrency hard to bound.
+- **Crash recovery uses a lease plus a reaper, not arq retries.**
+  - A job works on an experiment only while it holds a 60 s lease in Postgres, renewed every 15 s.
+  - Every item's progress is committed as it happens: pending → generated (output saved) → done | error.
+  - The `resume_stalled` cron job runs every minute and at startup. It re-enqueues active experiments whose lease has expired.
+  - The resumed job skips done items and only re-scores generated ones, so a crash never repeats a paid LLM call that already succeeded.
+  - arq's own retry (`max_tries=1`) is off for this job. A hard-killed arq job only comes back after its timeout, which is hours for a long job.
+  - **Verified live:** I SIGKILLed the worker during five real runs. All five resumed within a minute, and finished items were kept.
+- **Two layers of retries with exponential backoff.** The LLM client retries 429/5xx (it honours `Retry-After`, up to 6 times). The runner then retries a failed item up to 3 attempts (2^n s backoff with jitter). An item that still fails is recorded as `error`, and `POST /v1/experiments/{id}/resume` gives errored items a fresh set of attempts.
+- **Per-provider rate limiting: one limiter per `host/model` (or `host`) in the worker process (`PROVIDER_RPM`), shared by every experiment.** Groq's free tier limits tokens per minute per model, so the default budgets are 9 RPM for gpt-oss-20b and 7 RPM for allam-2-7b (about 750 tokens per call). Waiting on the limiter counts as `retry_wait_ms`, not model latency. The limiter lives in one process; several workers would need a Redis-backed limiter.
+- **A daily-quota stop from the judge fails the experiment, and it can be resumed.** Generated outputs are kept, so a resume after the quota resets only re-scores.
+- **Targets live in a registry in the worker (`sample_app`, plus `echo`, a deterministic stub for CI).** The API only accepts registered names. It never imports a path given by the caller, so the API can't be made to run arbitrary code.
+- **Experiment runs don't emit traces.** The per-item row already stores output, tokens, cost, latency and retry wait. Tracing from the worker would need an API key per project for no new information.
+- **Pinned to a dataset version (latest by default) at creation, one row per item.** Comparison pairs items by `item_key`, which is stable across versions. Only items that are done in both experiments count towards the deltas.
+- **Comparison rules:**
+  - An item regresses on a scorer if its score drops by more than `item_threshold` (default 0.1, so any pass→fail on a 0/1 judge).
+  - A scorer is flagged when its paired mean drops by more than `threshold`.
+  - The API returns cost, token, latency and output-length deltas.
+  - It uses model latency (total minus rate-limit waits) as the latency to compare, so throttling doesn't show up as a slower model.
+- **Judge verdict changes are flagged per item (`verdict_changed`) and counted per direction (pass→fail, fail→pass), separately from regressions.** This makes the judge's own behaviour visible across versions.
+- **Possible judge verbosity bias, which must be tested in Phase 6 against human labels.**
+  - In Phase 3, B was judged correct more often than A (0.950 vs 0.917) even though its answers are about 5× longer and its F1 is far lower. A lenient or length-biased judge would look like this.
+  - Phase 6 must label the items where the A/B verdicts differ, plus a random sample of the rest, by hand.
+  - It must report judge-vs-human agreement separately for short and long outputs.
+  - Until then, judge scores aren't trusted on their own to pass a candidate whose output length changed a lot. The comparison shows the output-length delta next to every judged score for this reason.
+- **Latency is measured inside the worker thread, and each experiment has its own thread pool sized to its `concurrency`.** The first version timed the call around `asyncio.to_thread` on the shared default pool. When Groq back-offs kept threads asleep for minutes, other items queued for a free thread and that queueing was counted as model latency (C read 11.4 s against a real ~180 ms). A slow experiment could also starve other experiments of threads. Runs from before the fix keep their scores, tokens and cost; latency comes from the clean `*-lat` runs.
+- **Tests that share the live worker wait only for their own jobs.** The load test waits until no `ingest_batch` job is queued, not until the whole queue is idle, so real experiments running on the same worker don't fail it.
+- **Phase 5 gate threshold: 0.05 on the paired mean of a scorer, above the measured run-to-run noise.**
+  - Version A was run 4 times (3 with the judge). Largest paired difference between any two A runs: exact match 0.033 (2 of 60 items), F1 0.013, judged correctness 0.000. No A-vs-A comparison was flagged at 0.05.
+  - 0.05 is 3 items of 60. The margin is wide for F1 and the judge and thin for exact match (1.5×), so the gate should block on F1 and the judge and report exact match without blocking on it.

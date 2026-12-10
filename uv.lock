@@ -189,10 +189,14 @@ version = "0.1.0"
 source = { editable = "worker" }
 dependencies = [
     { name = "evalforge-api" },
+    { name = "evalforge-sample-app" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "evalforge-api", editable = "api" }]
+requires-dist = [
+    { name = "evalforge-api", editable = "api" },
+    { name = "evalforge-sample-app", editable = "sample_app" },
+]
 
 [[package]]
 name = "fastapi"

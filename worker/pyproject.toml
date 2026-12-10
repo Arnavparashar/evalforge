@@ -5,10 +5,12 @@ description = "Evalforge background workers (arq)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "evalforge-api",  # shared settings, logging, database layer and arq
+    "evalforge-sample-app",  # the app under test, run as an experiment target
 ]
 
 [tool.uv.sources]
 evalforge-api = { workspace = true }
+evalforge-sample-app = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -32,6 +32,12 @@ class LLMError(RuntimeError):
     pass
 
 
+class RateLimiter(Protocol):
+    def acquire(self) -> float:
+        """Block until a request may be sent; return the seconds waited."""
+        ...
+
+
 class Provider(Protocol):
     def chat(
         self,
@@ -57,15 +63,18 @@ class OpenAICompatibleClient:
         backoff_base_s: float = 1.0,
         backoff_max_s: float = 30.0,
         transport: httpx.BaseTransport | None = None,
+        rate_limiter: RateLimiter | None = None,
     ) -> None:
-        base_url = base_url or os.environ.get("LLM_BASE_URL")
-        api_key = api_key or os.environ.get("LLM_API_KEY")
+        # Strip: a stray space after `=` in .env would otherwise break the Authorization header.
+        base_url = (base_url or os.environ.get("LLM_BASE_URL") or "").strip()
+        api_key = (api_key or os.environ.get("LLM_API_KEY") or "").strip()
         if not base_url:
             raise LLMError("LLM_BASE_URL is not set")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self._http = httpx.Client(
             base_url=base_url.rstrip("/"), headers=headers, timeout=timeout_s, transport=transport
         )
+        self._limiter = rate_limiter
         self._max_retries = max_retries
         self._backoff_base_s = backoff_base_s
         self._backoff_max_s = backoff_max_s
@@ -88,6 +97,8 @@ class OpenAICompatibleClient:
         }
         started = time.monotonic()
         for attempt in range(self._max_retries + 1):
+            if self._limiter is not None:
+                self._limiter.acquire()  # counted in retry_wait_ms: it isn't model time
             attempt_started = time.monotonic()
             try:
                 resp = self._http.post("/chat/completions", json=body)

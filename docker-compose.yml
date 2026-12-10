@@ -6,6 +6,9 @@ x-backend: &backend
     dockerfile: api/Dockerfile
   image: evalforge-backend:dev
   env_file: .env
+  environment:
+    # The sample app's corpus, for experiments the worker runs against it.
+    SAMPLE_APP_DATA_DIR: /app/sample_app/data/squad_subset
   restart: unless-stopped
 
 services:

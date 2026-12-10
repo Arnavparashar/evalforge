@@ -12,13 +12,22 @@ import uuid
 from dataclasses import asdict
 from pathlib import Path
 
+from arq import create_pool
+from arq.connections import RedisSettings
 from sqlalchemy import select
 
 from evalforge_api.auth import get_or_create_project, issue_key, revoke_key
 from evalforge_api.datasets import DatasetError, add_version, parse_upload
 from evalforge_api.db import get_engine, get_sessionmaker
+from evalforge_api.experiments import (
+    ExperimentError,
+    create_experiment,
+    enqueue,
+    load_items,
+    summarize,
+)
 from evalforge_api.log_config import configure_logging
-from evalforge_api.models import ApiKey, Dataset, Project
+from evalforge_api.models import ApiKey, Dataset, Experiment, Project
 from evalforge_api.scoring.judge import (
     DbJudgeCache,
     JudgeClient,
@@ -126,6 +135,54 @@ async def _score(args: argparse.Namespace) -> int:
     return 0
 
 
+async def _experiment(args: argparse.Namespace) -> int:
+    """Create an experiment, queue it for the worker, and optionally wait for the result."""
+    async with get_sessionmaker()() as session, session.begin():
+        ds = await session.scalar(
+            select(Dataset)
+            .join(Project, Project.id == Dataset.project_id)
+            .where(Project.name == args.project, Dataset.name == args.dataset)
+        )
+        if ds is None:
+            print(f"error: no dataset {args.dataset!r} in {args.project!r}", file=sys.stderr)
+            return 1
+        try:
+            exp = await create_experiment(
+                session,
+                dataset=ds,
+                name=args.name,
+                target=args.target,
+                target_config=json.loads(args.config),
+                scorers=args.scorers.split(","),
+                concurrency=args.concurrency,
+            )
+        except ExperimentError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+    queue = await create_pool(RedisSettings.from_dsn(get_settings().redis_url))
+    try:
+        await enqueue(queue, exp.id)
+    finally:
+        await queue.aclose()
+    print(f"experiment {exp.id} queued", file=sys.stderr)
+    if not args.wait:
+        print(exp.id)
+        return 0
+    while True:
+        await asyncio.sleep(5)
+        async with get_sessionmaker()() as session:
+            e = await session.get(Experiment, exp.id)
+            items = await load_items(session, exp.id)
+        assert e is not None
+        summary = summarize(e.scorers, items)
+        c = summary.counts
+        print(f"  {e.status}: {c['done']}/{c['total']} done, {c['error']} errors", file=sys.stderr)
+        if e.status in ("completed", "failed"):
+            out = {"id": str(e.id), "name": e.name, "status": e.status, "error": e.error}
+            print(json.dumps(out | asdict(summary), indent=2, default=str))
+            return 0 if e.status == "completed" else 1
+
+
 async def _main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="evalforge-admin")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -150,6 +207,15 @@ async def _main(argv: list[str]) -> int:
     p.add_argument("--limit", type=int)
     p.add_argument("--concurrency", type=int, default=4, help="items scored at once")
     p.add_argument("--out", help="write per-item rows as JSONL")
+    p = sub.add_parser("experiment", help="run a dataset through a target in the worker")
+    p.add_argument("--project", required=True)
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--target", default="sample_app")
+    p.add_argument("--config", default="{}", help='target config JSON, e.g. {"version": "A"}')
+    p.add_argument("--scorers", default="f1,exact_match")
+    p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--wait", action="store_true", help="wait and print the summary")
     args = parser.parse_args(argv)
     try:
         if args.cmd == "create-key":
@@ -160,6 +226,8 @@ async def _main(argv: list[str]) -> int:
             return await _import_dataset(args.project, args.name, args.file, args.format, args.mode)
         if args.cmd == "score":
             return await _score(args)
+        if args.cmd == "experiment":
+            return await _experiment(args)
         return await _revoke(args.key_id)
     finally:
         await get_engine().dispose()

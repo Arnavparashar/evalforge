@@ -11,7 +11,7 @@ from sqlalchemy import text
 
 from evalforge_api.db import get_engine
 from evalforge_api.log_config import configure_logging
-from evalforge_api.routes import datasets, ingest, read
+from evalforge_api.routes import datasets, experiments, ingest, read
 from evalforge_api.settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ app = FastAPI(title="Evalforge API", version="0.1.0", lifespan=lifespan)
 app.include_router(ingest.router)
 app.include_router(read.router)
 app.include_router(datasets.router)
+app.include_router(experiments.router)
 
 
 async def _check_db() -> bool:

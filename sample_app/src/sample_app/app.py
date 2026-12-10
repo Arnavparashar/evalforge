@@ -41,6 +41,10 @@ class Answer:
     retrieved_ids: list[str]
     trace_id: str
     retry_wait_ms: float = 0.0
+    model: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    cost_usd: float | None = None
 
 
 def load_corpus(data_dir: Path = DATA_DIR) -> dict[str, dict[str, str]]:
@@ -127,4 +131,8 @@ class RagApp:
             [h.doc_id for h in hits],
             str(trace.id),
             result.retry_wait_ms,
+            result.model,
+            result.prompt_tokens,
+            result.completion_tokens,
+            cost_usd(self.version.model, result.prompt_tokens, result.completion_tokens),
         )

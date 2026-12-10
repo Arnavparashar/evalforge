@@ -13,6 +13,7 @@ from arq.connections import RedisSettings
 from sqlalchemy import func, select
 
 from evalforge_api.db import get_sessionmaker
+from evalforge_api.ingestion import INGEST_JOB
 from evalforge_api.models import Span, Trace
 from evalforge_api.settings import get_settings
 
@@ -32,12 +33,13 @@ async def _counts(project_id: uuid.UUID) -> tuple[int, int]:
 
 
 async def _wait_for_queue_idle(max_wait_s: float = 60) -> None:
+    """Wait until no ingest job is queued or running. Other jobs (experiments, the reaper
+    cron) may be busy on the same worker and are not this test's concern. arq keeps a job
+    in its queue until it finishes, so the queue covers running jobs too."""
     redis = await create_pool(RedisSettings.from_dsn(get_settings().redis_url))
     try:
         for _ in range(int(max_wait_s / 0.1)):
-            queued = await redis.zcard("arq:queue")
-            running = await redis.keys("arq:in-progress:*")
-            if queued == 0 and not running:
+            if not [j for j in await redis.queued_jobs() if j.function == INGEST_JOB]:
                 return
             await asyncio.sleep(0.1)
         raise AssertionError("ingest queue did not drain")

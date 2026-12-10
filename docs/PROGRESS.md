@@ -65,3 +65,41 @@ Results (60 questions, judge `gemini-3.5-flash-lite`, 2026-12-09):
 
 Paired by question: F1 B−A = −0.446; correctness B−A = +0.033 (A✓B✓ 55, A✓B✗ 0, A✗B✓ 2, both ✗ 3).
 Judge cache: A×10 first run 10 calls; identical rerun 0 calls, 10 hits (4 s). The A×60 run reused those 10 plus 1 more cached verdict (49 calls, 11 hits).
+
+## Phase 4: Experiments and comparison (done)
+
+- [x] Schema + migration `0004`: experiments (pinned dataset version, target, scorers, status, lease), experiment_items (output, scores, tokens, cost, latency, retry wait)
+- [x] Worker runs experiments: per-experiment concurrency, per-provider/model rate limits, LLM-client and item-level retries with backoff
+- [x] Crash resume: Postgres lease + heartbeat, `resume_stalled` cron; verified by SIGKILLing the worker mid-run (5 runs resumed, finished items kept)
+- [x] API: create, list, detail, items, resume, compare (paginated, filterable); CLI `experiment` (`make experiment`)
+- [x] Comparison: paired deltas per scorer, regression flags, judge verdict changes by direction, cost/token/latency/length deltas
+- [x] Web: experiment list + compare selector, experiment detail, side-by-side compare with regression and verdict-change filters
+- [x] Latency measured inside the worker thread; per-experiment thread pools
+- [x] Ran A three times, B and C once (60 items, judge `gemini-3.5-flash-lite`), plus latency runs of A, B and C
+- [x] Tests: 108 passed (unit + end-to-end against the live stack, while real experiments ran on the same worker); lint clean
+
+Results (60 questions, 2026-12-10):
+
+| Run | EM | F1 | Judged correctness | Mean words |
+|---|---|---|---|---|
+| A-1 | 0.617 | 0.779 | 0.917 | 5.1 |
+| A-2 | 0.617 | 0.771 | 0.917 | 5.2 |
+| A-3 | 0.600 | 0.766 | 0.917 | 5.2 |
+| A-lat (no judge) | 0.583 | 0.770 | — | 5.1 |
+| B-1 | 0.083 | 0.334 | 0.950 | 24.8 |
+| C-1 | 0.400 | 0.487 | 0.550 | 4.2 |
+
+A run-to-run noise: largest paired difference EM 0.033, F1 0.013, judge 0.000; no A-vs-A comparison flagged at 0.05.
+
+| Comparison (threshold 0.05) | EM | F1 | Judge | Verdict changes | Flagged |
+|---|---|---|---|---|---|
+| A-1 → B-1 | −0.533 | −0.445 | +0.033 | 0 pass→fail, 2 fail→pass | yes (EM, F1) |
+| A-1 → C-1 | −0.217 | −0.291 | −0.367 | 23 pass→fail, 1 fail→pass | yes (all three) |
+
+Latency (clean runs, model time only, rate-limit waits excluded):
+
+| Version | Model mean | p50 | p95 |
+|---|---|---|---|
+| A (gpt-oss-20b) | 498 ms | 537 ms | 632 ms |
+| B (gpt-oss-20b, grounding removed) | 529 ms | 533 ms | 707 ms |
+| C (allam-2-7b) | 183 ms | 170 ms | 258 ms |

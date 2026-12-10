@@ -4,15 +4,19 @@ import logging
 import uuid
 from typing import Any, ClassVar
 
-from arq import Retry
+from arq import Retry, cron, func
 from arq.connections import RedisSettings
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 from evalforge_api.db import get_engine, get_sessionmaker
+from evalforge_api.experiments import EXPERIMENT_JOB
 from evalforge_api.ingestion import INGEST_JOB, write_batch
 from evalforge_api.log_config import configure_logging
 from evalforge_api.schemas import IngestBatch
+from evalforge_api.scoring.judge import DbJudgeCache, JudgeClient, LLMJudge
 from evalforge_api.settings import get_settings
+from evalforge_worker.experiments import resume_stalled, run_experiment
+from evalforge_worker.limits import ProviderLimits
 
 log = logging.getLogger(__name__)
 
@@ -57,16 +61,39 @@ async def ingest_batch(ctx: dict[str, Any], project_id: str, payload: dict[str, 
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    configure_logging(get_settings().log_level)
-    log.info("worker started")
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    # Shared by every job in this process, so rate limits hold across concurrent experiments.
+    ctx["limits"] = ProviderLimits(settings.provider_rpm)
+    ctx["judge"] = None
+    if settings.gemini_api_key is not None:
+        client = JudgeClient(
+            settings.judge_base_url,
+            settings.gemini_api_key.get_secret_value(),
+            settings.judge_model,
+            rpm=settings.judge_rpm,
+        )
+        ctx["judge_client"] = client
+        ctx["judge"] = LLMJudge(client, DbJudgeCache(get_sessionmaker()))
+    log.info(
+        "worker started", extra={"judge_model": settings.judge_model if ctx["judge"] else None}
+    )
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    if client := ctx.get("judge_client"):
+        await client.aclose()
     await get_engine().dispose()
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [ping, ingest_batch]
+    functions: ClassVar[list[Any]] = [
+        ping,
+        ingest_batch,
+        # Long-running; crash recovery is the lease + reaper, not arq retries.
+        func(run_experiment, timeout=6 * 3600, max_tries=1),
+    ]
+    cron_jobs: ClassVar[list[Any]] = [cron(resume_stalled, second=0, run_at_startup=True)]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
@@ -77,3 +104,4 @@ class WorkerSettings:
 
 
 assert ingest_batch.__name__ == INGEST_JOB  # the API enqueues by this name
+assert run_experiment.__name__ == EXPERIMENT_JOB
